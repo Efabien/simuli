@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Particle Simulation</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0a0a0a; color: #ddd; font-family: 'Segoe UI', Arial, sans-serif; height: 100vh; overflow: hidden; position: relative; }
+  canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 0; }
+
+  #controls {
+    position: absolute; top: 16px; left: 16px; z-index: 10;
+    background: rgba(15,15,15,0.92); border: 1px solid #444; border-radius: 10px;
+    padding: 20px; width: 420px; max-height: calc(100vh - 32px); overflow-y: auto; overflow-x: hidden;
+    font-size: 13px; backdrop-filter: blur(8px);
+  }
+  #dragHandle {
+    cursor: grab; padding: 8px 0 4px 0; margin: -20px -20px 10px -20px;
+    padding: 12px 20px 8px 20px; border-radius: 10px 10px 0 0;
+    background: rgba(255,255,255,0.03); border-bottom: 1px solid #333;
+    user-select: none; display: flex; justify-content: space-between; align-items: center;
+  }
+  #dragHandle:active { cursor: grabbing; }
+  #dragHandle h2 { color: #fff; margin: 0; font-size: 18px; letter-spacing: 1px; }
+  #dragHandle .grip { color: #555; font-size: 16px; letter-spacing: 2px; }
+
+  .section { margin-bottom: 14px; background: rgba(255,255,255,0.04); border: 1px solid #333; border-radius: 8px; padding: 12px; }
+  .section-title { font-weight: 700; margin-bottom: 6px; font-size: 13px; color: #aaa; text-transform: uppercase; letter-spacing: 0.5px; }
+  .section-desc { font-size: 11px; color: #777; line-height: 1.5; margin-bottom: 10px; }
+
+  .param-row {
+    display: flex; align-items: center; margin: 8px 0; gap: 10px;
+  }
+  .param-label { width: 100px; flex-shrink: 0; font-size: 13px; color: #ccc; }
+  .param-row input[type="range"] { flex: 1; accent-color: #4ecdc4; }
+  .param-val { width: 44px; text-align: center; background: #1a1a1a; border: 1px solid #444; border-radius: 4px; padding: 3px 4px; color: #fff; font-size: 12px; font-family: monospace; }
+
+  .color-dot { width: 14px; height: 14px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+
+  button {
+    background: #1e1e1e; color: #ddd; border: 1px solid #555; padding: 8px 16px;
+    border-radius: 6px; cursor: pointer; font-family: inherit; font-size: 13px; transition: background 0.15s;
+  }
+  button:hover { background: #333; }
+  .btn-row { display: flex; gap: 8px; margin-bottom: 14px; }
+
+  .interaction-grid { display: grid; gap: 4px; margin-top: 6px; align-items: center; }
+  .grid-header { font-weight: bold; text-align: center; font-size: 11px; padding: 2px; color: #888; }
+  .interaction-grid input[type="range"] { width: 100%; accent-color: #a29bfe; }
+
+  #fps { color: #555; font-size: 11px; margin-top: 10px; text-align: center; }
+
+  #toggleBtn {
+    position: absolute; top: 16px; right: 16px; z-index: 20;
+    background: rgba(15,15,15,0.85); border: 1px solid #555; border-radius: 8px;
+    padding: 8px 14px; color: #ddd; cursor: pointer; font-size: 13px; backdrop-filter: blur(8px);
+  }
+  #toggleBtn:hover { background: rgba(40,40,40,0.9); }
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<button id="toggleBtn">Hide Controls</button>
+
+<div id="controls">
+  <div id="dragHandle"><h2>Particle Simulation</h2><span class="grip">⠿</span></div>
+
+  <div class="btn-row">
+    <button id="btnReset">Reset All</button>
+    <button id="btnPause">Pause</button>
+    <button id="btnRandomize">Randomize Rules</button>
+    <button id="btnSound">Sound: OFF</button>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Particle Settings</div>
+    <div class="section-desc">Configure how many distinct particle species exist and how many of each are spawned. Each type has its own color and musical note.</div>
+    <div class="param-row">
+      <span class="param-label">Types</span>
+      <input type="range" id="numTypes" min="1" max="8" value="3">
+      <input type="text" class="param-val" id="numTypesVal" value="3" readonly>
+    </div>
+    <div class="param-row">
+      <span class="param-label">Count / type</span>
+      <input type="range" id="perType" min="10" max="500" step="10" value="100">
+      <input type="text" class="param-val" id="perTypeVal" value="100" readonly>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Physics</div>
+    <div class="section-desc">Control the physical forces. Friction slows particles down over time. Max Radius sets how far particles can sense each other. Speed is a global time multiplier.</div>
+    <div class="param-row">
+      <span class="param-label">Friction</span>
+      <input type="range" id="friction" min="0" max="100" value="5">
+      <input type="text" class="param-val" id="frictionVal" value="0.05" readonly>
+    </div>
+    <div class="param-row">
+      <span class="param-label">Max Radius</span>
+      <input type="range" id="maxRadius" min="50" max="400" value="150">
+      <input type="text" class="param-val" id="maxRadiusVal" value="150" readonly>
+    </div>
+    <div class="param-row">
+      <span class="param-label">Speed</span>
+      <input type="range" id="speed" min="10" max="300" value="100">
+      <input type="text" class="param-val" id="speedVal" value="1.0x" readonly>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Sound</div>
+    <div class="section-desc">Each particle type plays a note from an Am chord (A, C, E). When particles accelerate, their note bends upward proportionally. When they slow down, pitch returns to the base note.</div>
+    <div class="param-row">
+      <span class="param-label">Volume</span>
+      <input type="range" id="volume" min="0" max="100" value="30">
+      <input type="text" class="param-val" id="volumeVal" value="30%" readonly>
+    </div>
+    <div class="param-row">
+      <span class="param-label">Bend range</span>
+      <input type="range" id="bendRange" min="0" max="200" value="50">
+      <input type="text" class="param-val" id="bendRangeVal" value="50%" readonly>
+    </div>
+    <div id="noteDisplay" style="font-size:11px; color:#666; margin-top:6px;"></div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Interaction Matrix</div>
+    <div class="section-desc">Define how each type reacts to every other type. Each row is a particle type and each column is the type it's responding to. Slide left for repulsion, right for attraction. This is what creates emergent patterns — clusters, chasing, orbits, and more.</div>
+    <div id="interactionGrid" class="interaction-grid"></div>
+  </div>
+
+  <div id="fps"></div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+const COLORS = ['#ff6b6b','#4ecdc4','#ffe66d','#a29bfe','#fd79a8','#00cec9','#e17055','#6c5ce7'];
+
+let numTypes = 3;
+let perType = 100;
+let friction = 0.05;
+let maxRadius = 150;
+let speedMul = 1.0;
+let paused = false;
+let particles = [];
+let interactions = [];
+let soundOn = false;
+let masterVolume = 0.3;
+let bendRange = 0.5; // how much acceleration bends pitch (0-1)
+
+// --- Audio ---
+let audioCtx = null;
+let oscillators = []; // one per type
+let gainNodes = [];
+let masterGain = null;
+
+const NOTE_NAMES = ['A','C','E'];
+const NOTE_FREQS = [220.00, 261.63, 329.63]; // Am: A3, C4, E4
+
+function baseFreqForType(typeIndex) {
+  const base = NOTE_FREQS[typeIndex % NOTE_FREQS.length];
+  const octaveShift = Math.floor(typeIndex / NOTE_FREQS.length);
+  return base * Math.pow(2, octaveShift);
+}
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0;
+  masterGain.connect(audioCtx.destination);
+  rebuildOscillators();
+}
+
+function rebuildOscillators() {
+  if (!audioCtx) return;
+  // tear down old
+  for (const o of oscillators) { try { o.stop(); } catch(e){} }
+  oscillators = [];
+  gainNodes = [];
+
+  for (let t = 0; t < numTypes; t++) {
+    const osc = audioCtx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = baseFreqForType(t);
+
+    const gain = audioCtx.createGain();
+    gain.gain.value = 0;
+
+    osc.connect(gain);
+    gain.connect(masterGain);
+    osc.start();
+
+    oscillators.push(osc);
+    gainNodes.push(gain);
+  }
+  updateNoteDisplay();
+}
+
+function updateNoteDisplay() {
+  const el = document.getElementById('noteDisplay');
+  if (!el) return;
+  let html = '';
+  for (let t = 0; t < numTypes; t++) {
+    const freq = baseFreqForType(t);
+    const color = COLORS[t % COLORS.length];
+    html += `<span style="color:${color}">${NOTE_NAMES[t % NOTE_NAMES.length]} (${freq.toFixed(0)}Hz)</span>`;
+    if (t < numTypes - 1) html += ' → ';
+  }
+  el.innerHTML = html;
+}
+
+function updateAudio() {
+  if (!audioCtx || !soundOn) return;
+
+  masterGain.gain.setTargetAtTime(masterVolume * 0.15, audioCtx.currentTime, 0.05);
+
+  // Compute average acceleration and speed per type
+  const typeAccel = new Float64Array(numTypes);
+  const typeSpeed = new Float64Array(numTypes);
+  const typeCount = new Float64Array(numTypes);
+
+  for (const p of particles) {
+    typeAccel[p.type] += Math.sqrt(p.ax * p.ax + p.ay * p.ay);
+    typeSpeed[p.type] += Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+    typeCount[p.type]++;
+  }
+
+  for (let t = 0; t < numTypes; t++) {
+    if (!oscillators[t]) continue;
+    const count = typeCount[t] || 1;
+    const avgAccel = typeAccel[t] / count;
+    const avgSpeed = typeSpeed[t] / count;
+
+    // Normalize acceleration — log scale for better sensitivity
+    // Typical accel values range from 0 to ~5000+
+    const normalizedAccel = Math.min(Math.log1p(avgAccel) / Math.log1p(500), 1);
+
+    // Pitch bend proportional to acceleration: up to 12 semitones (one octave) at max bend
+    const base = baseFreqForType(t);
+    const bendSemitones = normalizedAccel * bendRange * 12;
+    const bentFreq = base * Math.pow(2, bendSemitones / 12);
+    oscillators[t].frequency.setTargetAtTime(bentFreq, audioCtx.currentTime, 0.03);
+
+    // Volume scales with speed — quiet when still, louder when moving
+    const normalizedSpeed = Math.min(Math.log1p(avgSpeed) / Math.log1p(200), 1);
+    const typeVol = 0.05 + normalizedSpeed * 0.95;
+    gainNodes[t].gain.setTargetAtTime(typeVol / numTypes, audioCtx.currentTime, 0.05);
+  }
+}
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+function initInteractions() {
+  interactions = [];
+  for (let i = 0; i < numTypes; i++) {
+    interactions[i] = [];
+    for (let j = 0; j < numTypes; j++) {
+      interactions[i][j] = Math.random() * 2 - 1;
+    }
+  }
+}
+
+function initParticles() {
+  particles = [];
+  const w = canvas.width;
+  const h = canvas.height;
+  for (let t = 0; t < numTypes; t++) {
+    for (let i = 0; i < perType; i++) {
+      particles.push({ x: Math.random() * w, y: Math.random() * h, vx: 0, vy: 0, ax: 0, ay: 0, type: t });
+    }
+  }
+}
+
+function fullReset() {
+  initInteractions();
+  initParticles();
+  buildInteractionGrid();
+  rebuildOscillators();
+}
+
+function randomizeInteractions() {
+  for (let i = 0; i < numTypes; i++)
+    for (let j = 0; j < numTypes; j++)
+      interactions[i][j] = Math.random() * 2 - 1;
+  buildInteractionGrid();
+}
+
+function force(r, attraction) {
+  const beta = 0.3;
+  if (r < beta) return r / beta - 1;
+  if (r < 1) return attraction * (1 - Math.abs(2 * r - 1 - beta) / (1 - beta));
+  return 0;
+}
+
+function simulate(dt) {
+  dt *= speedMul;
+  const w = canvas.width, h = canvas.height, n = particles.length;
+  const frictionFactor = Math.pow(1 - friction, dt * 60);
+
+  for (let i = 0; i < n; i++) {
+    const p = particles[i];
+    let fx = 0, fy = 0;
+
+    for (let j = 0; j < n; j++) {
+      if (i === j) continue;
+      const q = particles[j];
+      let dx = q.x - p.x, dy = q.y - p.y;
+      if (dx > w / 2) dx -= w; if (dx < -w / 2) dx += w;
+      if (dy > h / 2) dy -= h; if (dy < -h / 2) dy += h;
+
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > 0 && dist < maxRadius) {
+        const f = force(dist / maxRadius, interactions[p.type][q.type]);
+        fx += (dx / dist) * f;
+        fy += (dy / dist) * f;
+      }
+    }
+
+    p.ax = fx * maxRadius;
+    p.ay = fy * maxRadius;
+    p.vx = (p.vx + p.ax * dt) * frictionFactor;
+    p.vy = (p.vy + p.ay * dt) * frictionFactor;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    if (p.x < 0) p.x += w; if (p.x >= w) p.x -= w;
+    if (p.y < 0) p.y += h; if (p.y >= h) p.y -= h;
+  }
+}
+
+function draw() {
+  ctx.fillStyle = 'rgba(10,10,10,1)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Draw interaction lines
+  const w = canvas.width, h = canvas.height, n = particles.length;
+  ctx.lineWidth = 0.5;
+  for (let i = 0; i < n; i++) {
+    const p = particles[i];
+    for (let j = i + 1; j < n; j++) {
+      const q = particles[j];
+      let dx = q.x - p.x, dy = q.y - p.y;
+      if (dx > w / 2) dx -= w; if (dx < -w / 2) dx += w;
+      if (dy > h / 2) dy -= h; if (dy < -h / 2) dy += h;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist > 0 && dist < maxRadius) {
+        const aij = interactions[p.type][q.type];
+        const aji = interactions[q.type][p.type];
+        const avg = (aij + aji) / 2;
+        if (Math.abs(avg) < 0.05) continue;
+        const alpha = Math.abs(avg) * (1 - dist / maxRadius) * 0.6;
+        if (alpha < 0.01) continue;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x + dx, p.y + dy);
+        ctx.strokeStyle = avg > 0
+          ? `rgba(80,140,255,${alpha})`
+          : `rgba(255,80,80,${alpha})`;
+        ctx.stroke();
+      }
+    }
+  }
+
+  for (const p of particles) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 1, 0, Math.PI * 2);
+    ctx.fillStyle = COLORS[p.type % COLORS.length];
+    ctx.fill();
+  }
+}
+
+let lastTime = performance.now(), frameCount = 0, fpsTime = 0;
+
+function loop(time) {
+  requestAnimationFrame(loop);
+  if (lastTime === 0) { lastTime = time; return; }
+  const dt = Math.min((time - lastTime) / 1000, 0.05);
+  lastTime = time;
+
+  frameCount++;
+  if (time - fpsTime > 1000) {
+    document.getElementById('fps').textContent = `${frameCount} fps  |  ${particles.length} particles`;
+    frameCount = 0;
+    fpsTime = time;
+  }
+
+  if (!paused) {
+    simulate(dt);
+    draw();
+    updateAudio();
+  }
+}
+
+// --- UI ---
+function buildInteractionGrid() {
+  const grid = document.getElementById('interactionGrid');
+  grid.innerHTML = '';
+  grid.style.gridTemplateColumns = `40px repeat(${numTypes}, 1fr)`;
+
+  // header row
+  const corner = document.createElement('div');
+  corner.className = 'grid-header';
+  grid.appendChild(corner);
+  for (let j = 0; j < numTypes; j++) {
+    const h = document.createElement('div');
+    h.className = 'grid-header';
+    h.innerHTML = `<span class="color-dot" style="background:${COLORS[j]}"></span>`;
+    grid.appendChild(h);
+  }
+
+  for (let i = 0; i < numTypes; i++) {
+    const rowLabel = document.createElement('div');
+    rowLabel.className = 'grid-header';
+    rowLabel.innerHTML = `<span class="color-dot" style="background:${COLORS[i]}"></span>`;
+    grid.appendChild(rowLabel);
+
+    for (let j = 0; j < numTypes; j++) {
+      const cell = document.createElement('div');
+      const input = document.createElement('input');
+      input.type = 'range';
+      input.min = '-100';
+      input.max = '100';
+      input.value = Math.round(interactions[i][j] * 100);
+      input.title = `${interactions[i][j].toFixed(2)}`;
+      const ii = i, jj = j;
+      input.addEventListener('input', () => {
+        interactions[ii][jj] = input.value / 100;
+        input.title = `${interactions[ii][jj].toFixed(2)}`;
+      });
+      cell.appendChild(input);
+      grid.appendChild(cell);
+    }
+  }
+}
+
+// Slider bindings
+document.getElementById('numTypes').addEventListener('input', function() {
+  document.getElementById('numTypesVal').value = this.value;
+  numTypes = +this.value;
+  fullReset();
+});
+document.getElementById('perType').addEventListener('input', function() {
+  document.getElementById('perTypeVal').value = this.value;
+  perType = +this.value;
+  initParticles();
+});
+document.getElementById('friction').addEventListener('input', function() {
+  friction = this.value / 100;
+  document.getElementById('frictionVal').value = friction.toFixed(2);
+});
+document.getElementById('maxRadius').addEventListener('input', function() {
+  maxRadius = +this.value;
+  document.getElementById('maxRadiusVal').value = this.value;
+});
+document.getElementById('speed').addEventListener('input', function() {
+  speedMul = this.value / 100;
+  document.getElementById('speedVal').value = speedMul.toFixed(1) + 'x';
+});
+
+document.getElementById('volume').addEventListener('input', function() {
+  masterVolume = this.value / 100;
+  document.getElementById('volumeVal').value = this.value + '%';
+});
+document.getElementById('bendRange').addEventListener('input', function() {
+  bendRange = this.value / 100;
+  document.getElementById('bendRangeVal').value = this.value + '%';
+});
+
+document.getElementById('btnSound').addEventListener('click', function() {
+  if (!soundOn) {
+    initAudio();
+    audioCtx.resume();
+    soundOn = true;
+    this.textContent = 'Sound: ON';
+  } else {
+    soundOn = false;
+    if (masterGain) {
+      masterGain.gain.cancelScheduledValues(audioCtx.currentTime);
+      masterGain.gain.setValueAtTime(0, audioCtx.currentTime);
+    }
+    for (const g of gainNodes) {
+      g.gain.cancelScheduledValues(audioCtx.currentTime);
+      g.gain.setValueAtTime(0, audioCtx.currentTime);
+    }
+    if (audioCtx) audioCtx.suspend();
+    this.textContent = 'Sound: OFF';
+  }
+});
+
+document.getElementById('btnReset').addEventListener('click', fullReset);
+document.getElementById('btnPause').addEventListener('click', function() {
+  paused = !paused;
+  this.textContent = paused ? 'Play' : 'Pause';
+});
+document.getElementById('btnRandomize').addEventListener('click', randomizeInteractions);
+
+document.getElementById('toggleBtn').addEventListener('click', function() {
+  const ctrl = document.getElementById('controls');
+  const visible = ctrl.style.display !== 'none';
+  ctrl.style.display = visible ? 'none' : 'block';
+  this.textContent = visible ? 'Show Controls' : 'Hide Controls';
+});
+
+// --- Drag ---
+(function() {
+  const panel = document.getElementById('controls');
+  const handle = document.getElementById('dragHandle');
+  let dragging = false, offsetX = 0, offsetY = 0;
+
+  handle.addEventListener('mousedown', (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON') return;
+    dragging = true;
+    offsetX = e.clientX - panel.offsetLeft;
+    offsetY = e.clientY - panel.offsetTop;
+    handle.style.cursor = 'grabbing';
+    e.preventDefault();
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    let x = e.clientX - offsetX;
+    let y = e.clientY - offsetY;
+    x = Math.max(0, Math.min(window.innerWidth - panel.offsetWidth, x));
+    y = Math.max(0, Math.min(window.innerHeight - 40, y));
+    panel.style.left = x + 'px';
+    panel.style.top = y + 'px';
+  });
+
+  window.addEventListener('mouseup', () => {
+    dragging = false;
+    handle.style.cursor = 'grab';
+  });
+})();
+
+// Init
+fullReset();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
