@@ -375,8 +375,12 @@ function draw() {
   for (const p of particles) {
     ctx.beginPath();
     ctx.arc(p.x, p.y, 1, 0, Math.PI * 2);
+    const spd = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+    const brightness = 0.15 + Math.min(spd / 150, 1) * 0.85;
     ctx.fillStyle = COLORS[p.type % COLORS.length];
+    ctx.globalAlpha = brightness;
     ctx.fill();
+    ctx.globalAlpha = 1;
   }
 }
 
@@ -542,6 +546,12 @@ document.getElementById('toggleBtn').addEventListener('click', function() {
     handle.style.cursor = 'grab';
   });
 })();
+
+// Keyboard shortcuts
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON') return;
+  if (e.key === 'r' || e.key === 'R') randomizeInteractions();
+});
 
 // Init
 fullReset();
